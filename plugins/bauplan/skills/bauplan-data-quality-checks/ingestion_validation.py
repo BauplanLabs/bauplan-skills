@@ -3,7 +3,7 @@ Ingestion validation for a safe ingestion using a WAP (Write-Audit-Publish) work
 
 This file demonstrates validation logic embedded in an ingestion script
 that imports order data from object storage. The validate_import() function runs
-between import_data() and merge_branch().
+between import_data() and the hand-off to the user.
 
 Each check documents:
   - What it checks and why (the assumption)
@@ -47,9 +47,9 @@ def validate_import(
     # Severity: FAIL — an empty table means the source feed is broken
     # ==================================================================
 
-    assert client.has_table(table=table_name, ref=branch, namespace=namespace), (
-        f"Table {fq_table} does not exist on branch {branch}"
-    )
+    assert client.has_table(
+        table=table_name, ref=branch, namespace=namespace
+    ), f"Table {fq_table} does not exist on branch {branch}"
 
     result = client.query(f"SELECT COUNT(*) as n FROM {fq_table}", ref=branch)
     row_count = result.column("n")[0].as_py()
@@ -62,7 +62,9 @@ def validate_import(
     # Severity: FAIL — missing columns cause the downstream pipeline to crash
     # ==================================================================
 
-    table_meta = client.get_table(table=table_name, ref=branch, namespace=namespace)
+    table_meta = client.get_table(
+        table=table_name, ref=branch, namespace=namespace
+    )
     actual_columns = {f.name for f in table_meta.fields}
     expected_columns = {"order_id", "customer_id", "total", "order_date"}
     missing = expected_columns - actual_columns
@@ -110,7 +112,9 @@ def validate_import(
         ref=branch,
     )
     min_total = result.column("min_total")[0].as_py()
-    assert min_total is None or min_total >= 0, f"total has negative values (min: {min_total})"
+    assert min_total is None or min_total >= 0, (
+        f"total has negative values (min: {min_total})"
+    )
     print("  ✓ Validity: all totals are non-negative")
 
     # ==================================================================
@@ -129,7 +133,9 @@ def validate_import(
         # Compare against 3-day threshold — adjust to match source SLA
         threshold = datetime.now() - timedelta(days=3)
         if latest < threshold:
-            print(f"  ⚠ Freshness: most recent order_date is {latest} (older than {threshold.date()})")
+            print(
+                f"  ⚠ Freshness: most recent order_date is {latest} (older than {threshold.date()})"
+            )
         else:
             print(f"  ✓ Freshness: most recent order_date is {latest}")
     else:
@@ -147,7 +153,9 @@ def validate_import(
     )
     future_count = result.column("n")[0].as_py()
     if future_count > 0:
-        print(f"  ⚠ Consistency: {future_count} rows have order_date in the future")
+        print(
+            f"  ⚠ Consistency: {future_count} rows have order_date in the future"
+        )
     else:
         print("  ✓ Consistency: no future-dated orders")
 
@@ -159,7 +167,7 @@ def validate_import(
 # ======================================================================
 #
 # In your quality_gated_update() function, call validate_import()
-# between the import and merge phases:
+# between the import and hand-off phases:
 #
 #     # === IMPORT PHASE ===
 #     client.create_table(table=table_name, search_uri=SOURCE_URI, ...)
@@ -167,11 +175,11 @@ def validate_import(
 #
 #     # === VALIDATION PHASE ===
 #     validate_import(client, table_name, branch_name, namespace)
-#     # If validate_import raises, merge is skipped and branch is preserved.
+#     # If validate_import raises, the hand-off is skipped and branch is preserved.
 #
-#     # === MERGE PHASE ===
-#     if on_success == "merge":
-#         client.merge_branch(source_ref=branch_name, into_branch="main")
+#     # === HAND-OFF PHASE ===
+#     # The user reviews the branch and merges it, the script never does
+#     print(f"To merge: bauplan checkout main && bauplan branch merge {branch_name}")
 #
 # The try/except in the WAP template catches AssertionError from
 # validate_import and routes to the on_failure behavior (inspect or delete).
