@@ -1,10 +1,10 @@
 {
   "name": "bauplan",
-  "description": "Skills for working with Bauplan data lakehouses. Includes data exploration, pipeline creation, safe ingestion from object storage, pipeline debugging, data assessment, quality check generation, typed SDK migration, and DAG optimization.",
+  "description": "Skills for working with Bauplan. Includes data exploration, pipeline creation, safe ingestion from object storage, pipeline debugging, data assessment, quality check generation, data documentation, typed SDK migration, performance optimization, table migrations, backfills, and rollbacks.",
   "author": {
     "name": "Bauplan Labs",
     "email": "info@bauplanlabs.com"
   },
-  "version": "2.6.0",
-  "keywords": ["bauplan", "data-lakehouse", "data-pipeline", "iceberg", "data-quality", "data-ingestion", "write-audit-publish", "wap", "partitioning", "performance"]
+  "version": "2.7.0",
+  "keywords": ["bauplan", "data-platform", "data-pipeline", "iceberg", "data-quality", "data-ingestion", "write-audit-publish", "wap", "partitioning", "performance"]
 }

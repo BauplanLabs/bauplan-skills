@@ -2,14 +2,16 @@
 
 This document contains advanced examples and edge cases for bauplan pipelines.
 
-> **Default to Python models.** Use SQL models only as first nodes reading directly from lakehouse tables, and only when the data volume justifies it.
+> **Default to a SQL model as first node** of every branch of the DAG, to join,
+> clean and aggregate the source tables. Python models come after it. If the
+> user prefers Python only, write the same steps with Polars.
 
 ## Contents
 
 - [Output Columns Validation Example](#output-columns-validation-example)
 - [Materialization Strategies](#materialization-strategies) (REPLACE, APPEND)
 - [DuckDB in Python Models](#duckdb-in-python-models)
-- [Multi-Input Model](#multi-input-model)
+- [Python Model with Multiple Inputs](#python-model-with-multiple-inputs)
 - [I/O Pushdown with Column Selection and Filtering](#io-pushdown-with-column-selection-and-filtering)
 - [Data Quality Expectations](#data-quality-expectations)
 - [Multi-Stage Pipeline Example](#multi-stage-pipeline-example)
@@ -17,7 +19,8 @@ This document contains advanced examples and edge cases for bauplan pipelines.
 
 ## Output Columns Validation Example
 
-This example declares output columns and their types with a `TableSchema` return annotation.
+This example declares output columns and their types with a `TableSchema` return
+annotation.
 
 **Scenario**: Source table `titanic` has the following schema:
 
@@ -26,7 +29,8 @@ This example declares output columns and their types with a `TableSchema` return
 | 1            | Alice   | 30  | female | S        |
 | 2            | Bob     | 25  | male   | C        |
 
-A model that drops the `embarked` column should declare its output columns in the following way:
+A model that drops the `embarked` column should declare its output columns in
+the following way:
 
 ```python
 from typing import Annotated
@@ -55,10 +59,10 @@ class CleanPassengerSchema(bauplan.TableSchema):
 
 
 @bauplan.model()
-@bauplan.python('3.13')
+@bauplan.python("3.13")
 def titanic_clean(
     data: Annotated[
-        pa.Table, bauplan.Model('titanic', projection_schema=PassengerColumns)
+        pa.Table, bauplan.Model("titanic", projection_schema=PassengerColumns)
     ],
 ) -> Annotated[pa.Table, CleanPassengerSchema]:
     """
@@ -69,19 +73,24 @@ def titanic_clean(
     | 1            | Alice | 30  | female |
     | 2            | Bob   | 25  | male   |
     """
-    return data.drop_columns(['embarked'])
+    return data.drop_columns(["embarked"])
 ```
 
 **Key points:**
+
 1. First, check the source table schema with `bauplan table get bauplan.titanic`
 2. Determine which columns your transformation produces
 3. Declare `-> Annotated[pa.Table, OutputSchema]` for output validation
-4. Reason on how the tables change as they flow through the pipeline, so that you can accurately declare output schemas for all the downstream models as well
+4. Reason on how the tables change as they flow through the pipeline, so that
+   you can accurately declare output schemas for all the downstream models as
+   well
 
 ## Materialization Strategies
+
 The `materialization_strategy` parameter controls how model output is persisted.
 
-The first three Python examples use this minimal event schema for both projection and output because they preserve the selected fields:
+The first three Python examples use this minimal event schema for both
+projection and output because they preserve the selected fields:
 
 ```python
 from typing import Annotated
@@ -98,47 +107,60 @@ class EventSchema(bauplan.TableSchema):
 ```
 
 ### NONE (default) - In-memory only
+
 Streams output as Arrow table without persisting to storage:
 
 ```python
 @bauplan.model()  # No materialization_strategy = NONE
-@bauplan.python('3.13')
+@bauplan.python("3.13")
 def intermediate_transform(
-    data: Annotated[pa.Table, bauplan.Model('source', projection_schema=EventSchema)],
+    data: Annotated[
+        pa.Table, bauplan.Model("source", projection_schema=EventSchema)
+    ],
 ) -> Annotated[pa.Table, EventSchema]:
     """Intermediate step, not persisted to lakehouse."""
     return data
 ```
 
 ### REPLACE - Full table overwrite
+
 Replaces entire table on each run. Use for most pipelines:
 
 ```python
-@bauplan.model(materialization_strategy='REPLACE')
-@bauplan.python('3.13')
+@bauplan.model(materialization_strategy="REPLACE")
+@bauplan.python("3.13")
 def daily_summary(
-    data: Annotated[pa.Table, bauplan.Model('events', projection_schema=EventSchema)],
+    data: Annotated[
+        pa.Table, bauplan.Model("events", projection_schema=EventSchema)
+    ],
 ) -> Annotated[pa.Table, EventSchema]:
     """Overwrites previous results completely."""
     return data
 ```
 
 ### APPEND - Incremental loads
+
 Adds new rows to existing table:
 
 ```python
-@bauplan.model(materialization_strategy='APPEND')
-@bauplan.python('3.13')
+@bauplan.model(materialization_strategy="APPEND")
+@bauplan.python("3.13")
 def event_log(
     data: Annotated[
         pa.Table,
-        bauplan.Model('new_events', projection_schema=EventSchema, filter="date = CURRENT_DATE"),
+        bauplan.Model(
+            "new_events",
+            projection_schema=EventSchema,
+            filter="date = CURRENT_DATE",
+        ),
     ],
 ) -> Annotated[pa.Table, EventSchema]:
     """Appends today's events to historical table."""
     return data
 ```
+
 ### SQL Syntax
+
 For SQL models,define the materialization strategy using a comment:
 
 ```sql
@@ -161,7 +183,9 @@ class ProductCatalogSchema(bauplan.TableSchema):
 ```
 
 ### OVERWRITE_PARTITIONS - Selective partition replacement
-Replaces rows matching `overwrite_filter` while preserving others. Requires `partitioned_by`:
+
+Replaces rows matching `overwrite_filter` while preserving others. Requires
+`partitioned_by`:
 
 ```python
 class PartitionedTripSchema(bauplan.TableSchema):
@@ -172,24 +196,34 @@ class PartitionedTripSchema(bauplan.TableSchema):
 
 
 @bauplan.model(
-    partitioned_by=['day(pickup_datetime)'],
-    materialization_strategy='OVERWRITE_PARTITIONS',
-    overwrite_filter="pickup_datetime >= '2024-01-15' AND pickup_datetime < '2024-01-16'"
+    partitioned_by=["day(pickup_datetime)"],
+    materialization_strategy="OVERWRITE_PARTITIONS",
+    overwrite_filter="pickup_datetime >= '2024-01-15' AND pickup_datetime < '2024-01-16'",
 )
-@bauplan.python('3.13')
+@bauplan.python("3.13")
 def partitioned_trips(
     data: Annotated[
         pa.Table,
-        bauplan.Model('trips', projection_schema=PartitionedTripSchema, filter="pickup_datetime >= '2024-01-15'"),
+        bauplan.Model(
+            "trips",
+            projection_schema=PartitionedTripSchema,
+            filter="pickup_datetime >= '2024-01-15' AND pickup_datetime < '2024-01-16'",
+        ),
     ],
 ) -> Annotated[pa.Table, PartitionedTripSchema]:
     """Replaces only the specified day partition."""
     return data
 ```
 
+The input `filter` selects the same window as `overwrite_filter`. Bauplan
+appends every returned row without checking it against `overwrite_filter`, and a
+row outside the window would be duplicated on every rerun.
+
 ## DuckDB in Python Models
-Use DuckDB for SQL-like transformations in Python. DuckDB can be imported like any other Python dependency using the `@bauplan.python()` decorator:
-Use `projection_schema` for needed columns and a literal `filter` for I/O pushdown:
+
+Use DuckDB for SQL-like transformations in Python. DuckDB can be imported like
+any other Python dependency using the `@bauplan.python()` decorator: Use
+`projection_schema` for needed columns and a literal `filter` for I/O pushdown:
 
 ```python
 class PurchaseEventColumns(bauplan.TableSchema):
@@ -211,21 +245,25 @@ class PurchaseAnalyticsSchema(bauplan.TableSchema):
     avg_order_value: bauplan.Float64 | None
 
 
-@bauplan.model(materialization_strategy='REPLACE')
-@bauplan.python('3.13', pip={'duckdb': '2.0.0'})
+@bauplan.model(materialization_strategy="REPLACE")
+@bauplan.python("3.13", pip={"duckdb": "2.0.0"})
 def purchase_analytics(
     # Projection and filtering apply before the function receives the table (pushdown)
     events: Annotated[
         pa.Table,
-        bauplan.Model('ecommerce_events', projection_schema=PurchaseEventColumns, filter="event_type = 'purchase'"),
+        bauplan.Model(
+            "ecommerce_events",
+            projection_schema=PurchaseEventColumns,
+            filter="event_type = 'purchase'",
+        ),
     ],
 ) -> Annotated[pa.Table, PurchaseAnalyticsSchema]:
     """
     Aggregates purchase events by session and hour.
 
-    | purchase_session | event_hour          | session_count | total_revenue | avg_order_value |
-    |------------------|---------------------|---------------|---------------|-----------------|
-    | abc123           | 2024-01-01 10:00:00 | 3             | 150.00        | 50.00           |
+    | purchase_session | event_hour          | ... | avg_order_value |
+    |------------------|---------------------|-----|-----------------|
+    | abc123           | 2024-01-01 10:00:00 | ... | 50.00           |
     """
     import duckdb
 
@@ -247,7 +285,10 @@ def purchase_analytics(
 ```
 
 ### Python Model with Multiple Inputs
-Models can take multiple tables as input - just add more `bauplan.Model()` parameters:
+
+Models can take multiple tables as input - just add more `bauplan.Model()`
+parameters:
+
 ```python
 class SessionTripColumns(bauplan.TableSchema):
     """Trip fields needed to attach zone names."""
@@ -276,14 +317,15 @@ class TripsWithZonesSchema(bauplan.TableSchema):
     Zone: bauplan.String | None
 
 
-@bauplan.model(materialization_strategy='REPLACE')
-@bauplan.python('3.13', pip={'polars': '2.0.0'})
+@bauplan.model(materialization_strategy="REPLACE")
+@bauplan.python("3.13", pip={"polars": "2.2.0"})
 def trips_with_zones(
     trips: Annotated[
-        pa.Table, bauplan.Model('taxi_trips', projection_schema=SessionTripColumns)
+        pa.Table,
+        bauplan.Model("taxi_trips", projection_schema=SessionTripColumns),
     ],
     zones: Annotated[
-        pa.Table, bauplan.Model('taxi_zones', projection_schema=ZoneColumns)
+        pa.Table, bauplan.Model("taxi_zones", projection_schema=ZoneColumns)
     ],
 ) -> Annotated[pa.Table, TripsWithZonesSchema]:
     """
@@ -299,16 +341,19 @@ def trips_with_zones(
     zones_df = pl.DataFrame(zones)
 
     result = trips_df.join(
-        zones_df,
-        left_on='PULocationID',
-        right_on='LocationID'
-    ).select('user_session', 'pickup_datetime', 'trip_miles', 'Borough', 'Zone')
+        zones_df, left_on="PULocationID", right_on="LocationID"
+    ).select("user_session", "pickup_datetime", "trip_miles", "Borough", "Zone")
 
     return result.to_arrow()
 ```
+
 ## I/O Pushdown with Column Selection and Filtering
 
-> **CRITICAL**: Use `projection_schema` to select needed fields and a literal `filter` to restrict rows when applicable. This restricts data at the storage level, dramatically reducing data transfer and improving performance. `$param` templating inside the literal is supported; f-strings and filter variables are not.
+> **CRITICAL**: Use `projection_schema` to select needed fields and a literal
+> `filter` to restrict rows when applicable. This restricts data at the storage
+> level, dramatically reducing data transfer and improving performance. `$param`
+> templating inside the literal is supported; f-strings and filter variables are
+> not.
 
 ```python
 class DecemberTripColumns(bauplan.TableSchema):
@@ -337,24 +382,28 @@ class DecemberTripsSchema(bauplan.TableSchema):
 
 # ZoneColumns is defined in the multiple-input example above
 @bauplan.model()
-@bauplan.python('3.13')
+@bauplan.python("3.13")
 def optimized_model(
     trips: Annotated[
         pa.Table,
-        bauplan.Model('taxi_fhvhv', projection_schema=DecemberTripColumns, filter="pickup_datetime >= '2022-12-01' AND pickup_datetime < '2023-01-01'"),
+        bauplan.Model(
+            "taxi_fhvhv",
+            projection_schema=DecemberTripColumns,
+            filter="pickup_datetime >= '2022-12-01' AND pickup_datetime < '2023-01-01'",
+        ),
     ],
     zones: Annotated[
-        pa.Table, bauplan.Model('taxi_zones', projection_schema=ZoneColumns)
+        pa.Table, bauplan.Model("taxi_zones", projection_schema=ZoneColumns)
     ],
 ) -> Annotated[pa.Table, DecemberTripsSchema]:
     """
     Joins trips with zone data for December 2022.
 
-    | pickup_datetime     | ... | PULocationID | trip_miles | Borough   | Zone    |
-    |---------------------|-----|--------------|------------|-----------|---------|
-    | 2022-12-01 08:00:00 | ... | 123          | 5.2        | Manhattan | Midtown |
+    | pickup_datetime     | ... | trip_miles | Borough   | Zone    |
+    |---------------------|-----|------------|-----------|---------|
+    | 2022-12-01 08:00:00 | ... | 5.2        | Manhattan | Midtown |
     """
-    result = trips.join(zones, 'PULocationID', 'LocationID')
+    result = trips.join(zones, "PULocationID", "LocationID")
     return result.combine_chunks()
 ```
 
@@ -370,79 +419,101 @@ import pyarrow as pa
 from bauplan.standard_expectations import (
     expect_column_no_nulls,
     expect_column_all_unique,
-    expect_column_mean_smaller_than
+    expect_column_mean_smaller_than,
 )
 
+
 @bauplan.expectation()
-@bauplan.python('3.13')
+@bauplan.python("3.13")
 def test_no_null_ids(
-    data: Annotated[pa.Table, bauplan.Model('clean_orders')],
+    data: Annotated[pa.Table, bauplan.Model("clean_orders")],
 ) -> bool:
     """Order identifiers must be present."""
-    return expect_column_no_nulls(data, 'order_id')
+    return expect_column_no_nulls(data, "order_id")
+
 
 @bauplan.expectation()
-@bauplan.python('3.13')
+@bauplan.python("3.13")
 def test_unique_order_ids(
-    data: Annotated[pa.Table, bauplan.Model('clean_orders')],
+    data: Annotated[pa.Table, bauplan.Model("clean_orders")],
 ) -> bool:
     """Order identifiers must be unique."""
-    return expect_column_all_unique(data, 'order_id')
+    return expect_column_all_unique(data, "order_id")
+
 
 @bauplan.expectation()
-@bauplan.python('3.13')
+@bauplan.python("3.13")
 def test_reasonable_trip_distance(
-    data: Annotated[pa.Table, bauplan.Model('clean_trips')],
+    data: Annotated[pa.Table, bauplan.Model("clean_trips")],
 ) -> bool:
     """Mean trip distance must remain below the expected bound."""
     # Average trip should be < 50 miles
-    return expect_column_mean_smaller_than(data, 'trip_miles', 50.0)
+    return expect_column_mean_smaller_than(data, "trip_miles", 50.0)
 ```
 
 ## Multi-Stage Pipeline Example
 
-This example demonstrates a complete e-commerce analytics pipeline with:
-- Python models for all transformations (cleaning, aggregation, summarization)
-- I/O pushdown for efficient data reading
-- Data quality expectations
+This example demonstrates an e-commerce analytics pipeline with:
+
+- A SQL model as first node, which cleans and aggregates the raw events
+- A Python model that works on the aggregated rows
+- Only the final output materialized
+- Data quality expectations on the model that is not materialized
 
 ### Pipeline DAG
+
 ```text
-[lakehouse: raw_ecommerce_events]
+[raw_ecommerce_events]     ← source table, one row per event
            │
            ▼
-      [staging]            ← Python model (cleans raw data)
+   [session_metrics]       ← SQL model (cleans, aggregates to sessions)
            │
            ▼
-   [session_metrics]       ← Python model (aggregates to sessions)
-           │
-           ▼
-   [daily_summary]         ← Python model (final output)
+   [daily_summary]         ← Python model (final output, materialized)
 ```
 
-All three outputs are materialized (`REPLACE` strategy).
-
 ### Project Structure
+
 ```text
 ecommerce-pipeline/
-  bauplan_project.yml
-  models.py             # All pipeline models: staging, session_metrics, daily_summary
+  bauplan_project.yaml
+  session_metrics.sql   # First node
+  models.py             # Schemas and daily_summary
   expectations.py       # Data quality checks
 ```
 
-### bauplan_project.yml
-```yaml
-project:
-  id: 550e8400-e29b-41d4-a716-446655440000
-  name: ecommerce_analytics
+### session_metrics.sql
+
+Each step of the cleaning is a CTE of the same query. The raw events never reach
+a Python model.
+
+```sql
+-- bauplan: output_schema = SessionMetrics
+WITH events AS (
+    SELECT
+        user_session,
+        event_time,
+        product_id,
+        lower(event_type) AS event_type,
+        price
+    FROM bauplan.raw_ecommerce_events
+    WHERE event_time IS NOT NULL AND price > 0
+)
+
+SELECT
+    user_session,
+    min(event_time) AS session_start,
+    max(event_time) AS session_end,
+    count(*) AS total_events,
+    count(DISTINCT product_id) AS products_viewed,
+    count(CASE WHEN event_type = 'purchase' THEN 1 END) AS purchases,
+    sum(CASE WHEN event_type = 'purchase' THEN price ELSE 0.0 END)
+        AS session_revenue
+FROM events
+GROUP BY user_session
 ```
 
 ### models.py
-
-Key patterns used:
-- `projection_schema` and literal `filter` parameters for I/O pushdown
-- `materialization_strategy='REPLACE'` for persisted outputs
-- Docstrings with output schema as ASCII tables
 
 ```python
 from typing import Annotated
@@ -451,43 +522,7 @@ import bauplan
 import pyarrow as pa
 
 
-class RawEventColumns(bauplan.TableSchema):
-    """Raw event fields needed for staging."""
-
-    event_id: bauplan.String | None
-    event_type: bauplan.String | None
-    product_id: bauplan.String | None
-    brand: bauplan.String | None
-    price: bauplan.Float64 | None
-    user_id: bauplan.String | None
-    user_session: bauplan.String | None
-    event_time: bauplan.TimestampMicro | None
-
-
-class StagingSchema(bauplan.TableSchema):
-    """Normalized events with decimal prices."""
-
-    event_id: bauplan.String | None
-    event_type: bauplan.String | None
-    product_id: bauplan.String | None
-    brand: bauplan.String | None
-    price: bauplan.Any  # decimal column, no schema type available
-    user_id: bauplan.String | None
-    user_session: bauplan.String | None
-    event_time: bauplan.TimestampMicro | None
-
-
-class SessionEventColumns(bauplan.TableSchema):
-    """Staged event fields needed for session aggregation."""
-
-    user_session: bauplan.String | None
-    event_time: bauplan.TimestampMicro | None
-    product_id: bauplan.String | None
-    event_type: bauplan.String | None
-    price: bauplan.Any  # decimal column, no schema type available
-
-
-class SessionMetricsSchema(bauplan.TableSchema):
+class SessionMetrics(bauplan.TableSchema):
     """Session time windows, counts, and purchase revenue."""
 
     user_session: bauplan.String | None
@@ -496,143 +531,62 @@ class SessionMetricsSchema(bauplan.TableSchema):
     total_events: bauplan.Int64 | None
     products_viewed: bauplan.Int64 | None
     purchases: bauplan.Int64 | None
-    session_revenue: bauplan.Any  # decimal column, no schema type available
+    session_revenue: bauplan.Float64 | None
 
 
-class DailySessionColumns(bauplan.TableSchema):
-    """Session fields needed for the daily summary."""
-
-    session_start: bauplan.TimestampMicro | None
-    purchases: bauplan.Int64 | None
-    session_revenue: bauplan.Any  # decimal column, no schema type available
-
-
-class DailySummarySchema(bauplan.TableSchema):
+class DailySummary(bauplan.TableSchema):
     """Daily counts, session conversion rate, and revenue across all sessions."""
 
-    date: bauplan.TimestampMicro | None
+    date: bauplan.Date32 | None
     total_sessions: bauplan.Int64 | None
     total_purchases: bauplan.Int64 | None
     conversion_rate: bauplan.Float64 | None
-    total_revenue: bauplan.Any  # decimal column, no schema type available
+    total_revenue: bauplan.Float64 | None
     avg_session_revenue: bauplan.Float64 | None
 
 
-# ============================================================================
-# Stage 1: Clean raw data
-# ============================================================================
-
-@bauplan.model(materialization_strategy='REPLACE')
-@bauplan.python('3.13', pip={'polars': '2.0.0'})
-def staging(
-    raw: Annotated[
-        pa.Table,
-        bauplan.Model('raw_ecommerce_events', projection_schema=RawEventColumns, filter="event_time IS NOT NULL AND price > 0"),
-    ],
-) -> Annotated[pa.Table, StagingSchema]:
-    """
-    Cleans raw e-commerce events: normalizes event_type, fills missing brands,
-    and casts price to decimal.
-
-    | event_id | event_type | product_id | brand   | price  | user_id | user_session | event_time          |
-    |----------|------------|------------|---------|--------|---------|--------------|---------------------|
-    | evt_001  | view       | prod_123   | Nike    | 99.99  | usr_001 | sess_abc     | 2024-01-01 10:00:00 |
-    | evt_002  | purchase   | prod_456   | Unknown | 149.50 | usr_002 | sess_def     | 2024-01-01 10:05:00 |
-    """
-    import polars as pl
-
-    df = pl.DataFrame(raw)
-
-    result = df.with_columns([
-        pl.col('event_type').str.to_lowercase(),
-        pl.col('brand').fill_null('Unknown'),
-        pl.col('price').cast(pl.Decimal(10, 2)),
-        pl.col('event_time').cast(pl.Datetime)
-    ])
-
-    return result.to_arrow()
-
-
-# ============================================================================
-# Stage 2: Aggregate to session-level metrics
-# ============================================================================
-
-@bauplan.model(materialization_strategy='REPLACE')
-@bauplan.python('3.13', pip={'polars': '2.0.0'})
-def session_metrics(
-    staging: Annotated[
-        pa.Table, bauplan.Model('staging', projection_schema=SessionEventColumns)
-    ],
-) -> Annotated[pa.Table, SessionMetricsSchema]:
-    """
-    Aggregates events into session-level metrics.
-
-    | user_session | session_start       | session_end         | total_events | products_viewed | purchases | session_revenue |
-    |--------------|---------------------|---------------------|--------------|-----------------|-----------|-----------------|
-    | sess_abc     | 2024-01-01 10:00:00 | 2024-01-01 10:30:00 | 15           | 5               | 2         | 150.00          |
-    """
-    import polars as pl
-
-    df = pl.DataFrame(staging)
-
-    result = df.group_by('user_session').agg([
-        pl.col('event_time').min().alias('session_start'),
-        pl.col('event_time').max().alias('session_end'),
-        # Polars counts are unsigned unless explicitly cast to the contract type
-        pl.len().cast(pl.Int64).alias('total_events'),
-        pl.col('product_id').n_unique().cast(pl.Int64).alias('products_viewed'),
-        (pl.col('event_type') == 'purchase').sum().cast(pl.Int64).alias('purchases'),
-        pl.when(pl.col('event_type') == 'purchase')
-          .then(pl.col('price'))
-          .otherwise(0)
-          .sum()
-          .cast(pl.Decimal(38, 2))
-          .alias('session_revenue')
-    ])
-
-    return result.to_arrow()
-
-
-# ============================================================================
-# Stage 3: Daily summary (final output)
-# ============================================================================
-
-@bauplan.model(materialization_strategy='REPLACE')
-@bauplan.python('3.13', pip={'polars': '2.0.0'})
+@bauplan.model(materialization_strategy="REPLACE")
+@bauplan.python("3.13", pip={"polars": "2.2.0"})
 def daily_summary(
-    sessions: Annotated[
-        pa.Table,
-        bauplan.Model('session_metrics', projection_schema=DailySessionColumns),
-    ],
-) -> Annotated[pa.Table, DailySummarySchema]:
+    sessions: Annotated[pa.Table, bauplan.Model("session_metrics")],
+) -> Annotated[pa.Table, DailySummary]:
     """
-    Computes daily metrics across all sessions; conversion is the percentage with at least one purchase.
+    Daily metrics across all sessions; conversion is the percentage with at
+    least one purchase.
 
-    | date       | total_sessions | total_purchases | conversion_rate | total_revenue | avg_session_revenue |
-    |------------|----------------|-----------------|-----------------|---------------|---------------------|
-    | 2024-01-01 | 500            | 150             | 30.00           | 15000.00      | 30.00               |
+    | date       | total_sessions | ... | avg_session_revenue |
+    |------------|----------------|-----|---------------------|
+    | 2024-01-01 | 500            | ... | 30.00               |
     """
     import polars as pl
 
-    df = pl.DataFrame(sessions)
-
-    result = df.group_by(
-        pl.col('session_start').dt.truncate('1d').alias('date')
-    ).agg([
-        pl.len().cast(pl.Int64).alias('total_sessions'),
-        pl.col('purchases').sum().alias('total_purchases'),
-        # A session converts once even when it contains multiple purchases
-        ((pl.col('purchases') > 0).mean() * 100).round(2).alias('conversion_rate'),
-        pl.col('session_revenue').sum().cast(pl.Decimal(38, 2)).alias('total_revenue'),
-        pl.col('session_revenue').cast(pl.Float64).mean().round(2).alias('avg_session_revenue')
-    ]).sort('date')
-
-    return result.to_arrow()
+    return (
+        pl.DataFrame(sessions)
+        .group_by(pl.col("session_start").dt.date().alias("date"))
+        .agg(
+            # Polars counts are unsigned unless cast to the contract type
+            pl.len().cast(pl.Int64).alias("total_sessions"),
+            pl.col("purchases").sum().alias("total_purchases"),
+            # A session converts once even when it contains multiple purchases
+            ((pl.col("purchases") > 0).mean() * 100)
+            .round(2)
+            .alias("conversion_rate"),
+            pl.col("session_revenue").sum().round(2).alias("total_revenue"),
+            pl.col("session_revenue")
+            .mean()
+            .round(2)
+            .alias("avg_session_revenue"),
+        )
+        .sort("date")
+        .to_arrow()
+    )
 ```
 
 ### expectations.py
 
-Expectations validate data quality after the pipeline runs. They return `True` (pass) or `False` (fail); strict mode is on by default, so a `False` fails the job.
+An expectation reads a model that is not materialized like any other. A failed
+one stops the run before anything is written.
+
 ```python
 from typing import Annotated
 
@@ -641,25 +595,26 @@ import pyarrow as pa
 from bauplan.standard_expectations import expect_column_no_nulls
 
 
-@bauplan.expectation()
-@bauplan.python('3.13')
-def test_staging_no_null_user_session(
-    data: Annotated[pa.Table, bauplan.Model('staging')],
-) -> bool:
-    """user_session must not be null: session_metrics groups by it."""
-    return expect_column_no_nulls(data, 'user_session')
+class SessionStarts(bauplan.TableSchema):
+    """The column this expectation checks."""
+
+    session_start: bauplan.TimestampMicro | None
 
 
 @bauplan.expectation()
-@bauplan.python('3.13')
-def test_staging_no_null_event_time(
-    data: Annotated[pa.Table, bauplan.Model('staging')],
+@bauplan.python("3.13")
+def test_no_null_session_start(
+    data: Annotated[
+        pa.Table,
+        bauplan.Model("session_metrics", projection_schema=SessionStarts),
+    ],
 ) -> bool:
-    """event_time must not be null: session_metrics computes session windows from it."""
-    return expect_column_no_nulls(data, 'event_time')
+    """session_start must not be null: daily_summary groups by its day."""
+    return expect_column_no_nulls(data, "session_start")
 ```
 
 ### Running the Pipeline
+
 ```bash
 # 1. Verify source table exists
 bauplan table get bauplan.raw_ecommerce_events
@@ -667,8 +622,8 @@ bauplan table get bauplan.raw_ecommerce_events
 # 2. Create a branch to run
 bauplan checkout -b <username>.<branch_name>
 
-# 3. Dry run (strict mode is the default)
-bauplan run --dry-run
+# 3. Dry run
+bauplan run --dry-run --preview head
 
 # 4. Execute pipeline
 bauplan run
@@ -680,7 +635,10 @@ bauplan query "SELECT * FROM bauplan.daily_summary LIMIT 5"
 
 ## Available Built-in Expectations
 
-> **Note**: The table below shows example expectations from `bauplan.standard_expectations`. For the latest and complete list, consult the official SDK documentation: https://docs.bauplanlabs.com/reference/bauplan-standard-expectations.md
+> **Note**: The table below shows example expectations from
+> `bauplan.standard_expectations`. For the latest and complete list, consult the
+> official SDK documentation:
+> <https://docs.bauplanlabs.com/reference/bauplan-standard-expectations.md>
 
 | Function                                   | Description                           |
 |--------------------------------------------|---------------------------------------|

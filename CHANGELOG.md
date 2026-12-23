@@ -1,3 +1,4 @@
+# Changelog
 
 ## [2.6.0] - 2026-10-29
 
@@ -46,7 +47,8 @@
 
 ### Bugfixes
 
-- Update skills with internet_access and type contract vs expectations, and docs link (7538d78)
+- Update skills with internet_access and type contract vs expectations, and docs
+  link (7538d78)
 - Replace uv run with uvx, remove warning mentions (4041757)
 - Improvements based on feedback (70fbf2f)
 
@@ -65,7 +67,8 @@
 ### Bugfixes
 
 - Fix links pointing to docs which moved (9e0b318)
-- Remove references to Claude (only minor) to ensure portability to cursor and codex (af3080e)
+- Remove references to Claude (only minor) to ensure portability to cursor and
+  codex (af3080e)
 - Fix absence of .md (dc9f287)
 - [skills] Update tutorial for import (dc08166)
 - Update to reflect strict mode as default (32787ea)

@@ -1,7 +1,7 @@
 [project]
 name = "bauplan-skills"
-version = "2.6.0"
-description = "Claude Code skills for Bauplan data lakehouse workflows"
+version = "2.7.0"
+description = "Claude Code skills for Bauplan data platform workflows"
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = [
@@ -11,8 +11,17 @@ dependencies = [
 [dependency-groups]
 dev = [
     "gitlint-core==0.19.1",
+    "polars>=2.2.0",
     "prek==0.5.7",
+    "ruff~=0.17.7",
+    "rumdl~=0.3.9",
+    "ty~=1.5.0",
+    "typer>=0.29.5",
 ]
 
 [tool.uv]
-required-version = ">=0.13.4"
+required-version = ">=0.13.7"
+
+[tool.ruff]
+# ruff also formats the Python blocks of the Markdown files, which rumdl limits to 80
+line-length = 80
