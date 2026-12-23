@@ -1,7 +1,6 @@
 [tools]
 git-cliff = "2"
-uv = "0.14.0"
-rumdl = "0.3.9"
+uv = "0.13.7"
 just = "1.59.0"
 
 [settings]

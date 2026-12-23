@@ -15,5 +15,5 @@ format:
     @cd {{root}} && uv run --frozen ruff format
     @cd {{root}} && uv run --frozen ruff check --fix
     @cd {{root}} && uv run --frozen ty check
-    @cd {{root}} && rumdl fmt .
-    @cd {{root}} && rumdl check .
+    @cd {{root}} && uv run --frozen rumdl fmt .
+    @cd {{root}} && uv run --frozen rumdl check .

@@ -35,10 +35,11 @@ repos:
         language: system
         types_or: [python]
         pass_filenames: false
-  - repo: https://github.com/rvben/rumdl-pre-commit
-    rev: v0.3.9
-    hooks:
-      - id: rumdl-check
+      - id: rumdl
+        name: rumdl
+        entry: uv run --frozen rumdl check
+        language: system
+        types_or: [markdown]
   - repo: https://github.com/zricethezav/gitleaks
     rev: v8.30.0
     hooks:
