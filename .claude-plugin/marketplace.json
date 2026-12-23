@@ -1,7 +1,7 @@
 {
-  "$schema": "https://anthropic.com/claude-code/marketplace.schema.json",
+  "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
   "name": "bauplan-skills",
-  "description": "Bauplan data lakehouse skills for Claude Code - explore data, build pipelines, ingest safely, debug failures, assess data, enforce quality checks, and optimize DAGs",
+  "description": "Bauplan skills for Claude Code - explore data, build pipelines, ingest safely, debug failures, assess data, enforce quality checks, and optimize DAGs",
   "owner": {
     "name": "Bauplan Labs",
     "email": "info@bauplanlabs.com"
@@ -9,7 +9,7 @@
   "plugins": [
     {
       "name": "bauplan",
-      "description": "Skills for working with Bauplan data lakehouses: explore data, build pipelines, ingest from object storage, debug failures, assess data feasibility, generate quality checks, and optimize DAGs",
+      "description": "Skills for working with Bauplan: explore data, build pipelines, ingest from object storage, debug failures, assess data feasibility, generate quality checks, and optimize DAGs",
       "author": {
         "name": "Bauplan Labs",
         "email": "info@bauplanlabs.com"
@@ -18,7 +18,7 @@
         "source": "git-subdir",
         "url": "https://github.com/BauplanLabs/bauplan-skills.git",
         "path": "plugins/bauplan",
-        "ref": "v2.6.0"
+        "ref": "v2.7.0"
       },
       "homepage": "https://github.com/BauplanLabs/bauplan-skills/tree/main/plugins/bauplan"
     }
