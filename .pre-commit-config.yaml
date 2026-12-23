@@ -1,5 +1,16 @@
 default_install_hook_types: [pre-commit, commit-msg]
 repos:
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: trailing-whitespace
+      - id: end-of-file-fixer
+      - id: check-toml
+      - id: check-merge-conflict
+      - id: check-case-conflict
+      - id: detect-aws-credentials
+        args: [--allow-missing-credentials]
+      - id: no-commit-to-branch # Defaults to protecting main
   - repo: local
     hooks:
       - id: gitlint
@@ -8,3 +19,27 @@ repos:
         entry: uv run --locked gitlint --staged --msg-filename
         language: system
         stages: [commit-msg]
+      - id: ruff
+        name: ruff
+        entry: uv run --frozen ruff check --fix
+        language: system
+        types_or: [python]
+      - id: ruff-format
+        name: ruff-format
+        entry: uv run --frozen ruff format
+        language: system
+        types_or: [python]
+      - id: ty
+        name: ty
+        entry: uv run --frozen ty check
+        language: system
+        types_or: [python]
+        pass_filenames: false
+  - repo: https://github.com/rvben/rumdl-pre-commit
+    rev: v0.3.9
+    hooks:
+      - id: rumdl-check
+  - repo: https://github.com/zricethezav/gitleaks
+    rev: v8.30.0
+    hooks:
+      - id: gitleaks
