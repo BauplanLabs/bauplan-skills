@@ -177,7 +177,7 @@ def main():
         # on_success="inspect" (default): keep branch open
         print(f"\nImport complete. Branch ready for inspection: '{branch_name}'")
         print(f"To query:  bauplan query \"SELECT * FROM {NAMESPACE}.{TABLE_NAME} LIMIT 10\" --ref {branch_name}")
-        print(f"To merge:  bauplan branch merge {branch_name} --into main")
+        print(f"To merge:  bauplan checkout main && bauplan branch merge {branch_name}")
         print(f"To delete: bauplan branch delete {branch_name}")
 
         # on_success="merge": uncomment below, remove above
