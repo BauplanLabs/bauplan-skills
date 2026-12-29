@@ -1,5 +1,20 @@
 # Changelog
 
+## [2.7.0] - 2026-12-29
+
+### New Features
+
+- Replace dag optimization skill with performance optimization (3bddc42)
+- Add table migration skill (b32517c)
+- Add backfill and rollback skill (e4734df)
+- Remove typed SDK migration skill (6fdc9d6)
+
+### Bugfixes
+
+- Promote use of SQL in first nodes of DAGs (faec639)
+- Leave merges into main to the user in safe-ingestion (53b8d07)
+- Align skills with latest docs (a267e9d)
+
 ## [2.6.0] - 2026-10-29
 
 ### New Features

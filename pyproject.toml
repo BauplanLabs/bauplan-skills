@@ -1,6 +1,6 @@
 [project]
 name = "bauplan-skills"
-version = "2.6.0"
+version = "2.7.0"
 description = "Claude Code skills for Bauplan data platform workflows"
 readme = "README.md"
 requires-python = ">=3.13"
