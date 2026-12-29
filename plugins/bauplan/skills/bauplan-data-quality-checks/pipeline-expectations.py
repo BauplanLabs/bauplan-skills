@@ -14,7 +14,7 @@ Every expectation returns a bool. Strict mode is the default, so a False
 return fails the job.
 
 Place this file as expectations.py in the pipeline project directory,
-alongside models.py and bauplan_project.yml.
+alongside models.py and bauplan_project.yaml.
 """
 
 from typing import Annotated
@@ -168,7 +168,9 @@ def test_staging_minimum_rows(
 def test_sessions_unique(
     data: Annotated[
         pa.Table,
-        bauplan.Model("session_metrics", projection_schema=SessionIdExpectationColumns),
+        bauplan.Model(
+            "session_metrics", projection_schema=SessionIdExpectationColumns
+        ),
     ],
 ) -> bool:
     """
@@ -186,7 +188,8 @@ def test_sessions_no_null_revenue(
     data: Annotated[
         pa.Table,
         bauplan.Model(
-            "session_metrics", projection_schema=SessionRevenueExpectationColumns
+            "session_metrics",
+            projection_schema=SessionRevenueExpectationColumns,
         ),
     ],
 ) -> bool:
@@ -210,7 +213,9 @@ def test_sessions_no_null_revenue(
 def test_daily_summary_freshness(
     data: Annotated[
         pa.Table,
-        bauplan.Model("daily_summary", projection_schema=SummaryDateExpectationColumns),
+        bauplan.Model(
+            "daily_summary", projection_schema=SummaryDateExpectationColumns
+        ),
     ],
 ) -> bool:
     """
@@ -225,7 +230,7 @@ def test_daily_summary_freshness(
     df = pl.DataFrame(data)
     max_date = df.select(pl.col("date").max()).item()
     # The schema declares a timezone-naive timestamp, so compare local wall times
-    threshold = datetime.now() - timedelta(days=3)  # noqa: DTZ005
+    threshold = datetime.now() - timedelta(days=3)
     return max_date >= threshold
 
 
@@ -234,7 +239,9 @@ def test_daily_summary_freshness(
 def test_daily_summary_no_null_dates(
     data: Annotated[
         pa.Table,
-        bauplan.Model("daily_summary", projection_schema=SummaryDateExpectationColumns),
+        bauplan.Model(
+            "daily_summary", projection_schema=SummaryDateExpectationColumns
+        ),
     ],
 ) -> bool:
     """
@@ -260,6 +267,10 @@ def test_daily_summary_reasonable_conversion(
     Average conversion rate must be at most 100%, including days when every session converts.
     Impact: this means the pipeline logic is wrong, not just bad data.
     """
-    from bauplan.standard_expectations import expect_column_mean_smaller_or_equal_than
+    from bauplan.standard_expectations import (
+        expect_column_mean_smaller_or_equal_than,
+    )
 
-    return expect_column_mean_smaller_or_equal_than(data, "conversion_rate", 100.0)
+    return expect_column_mean_smaller_or_equal_than(
+        data, "conversion_rate", 100.0
+    )

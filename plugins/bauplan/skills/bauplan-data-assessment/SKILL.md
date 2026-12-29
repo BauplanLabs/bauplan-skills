@@ -1,6 +1,6 @@
 ---
 name: bauplan-data-assessment
-description: "Assesses whether a business question can be answered with data available in a Bauplan lakehouse. Maps business concepts to tables and columns, checks data quality on the relevant subset, validates semantic fit, and renders a verdict: answerable, partially answerable, or not answerable. Produces a structured feasibility report. Use when a user brings a business question, asks 'can we answer this', wants to know if the data supports an analysis, or before building a one-off analysis or pipeline."
+description: "Assesses whether a business question can be answered with data available in a Bauplan data platform. Maps business concepts to tables and columns, checks data quality on the relevant subset, validates semantic fit, and renders a verdict: answerable, partially answerable, or not answerable. Produces a structured feasibility report. Use when a user brings a business question, asks 'can we answer this', wants to know if the data supports an analysis, or before building a one-off analysis or pipeline."
 allowed-tools:
   - Bash(bauplan:*)
   - Read
@@ -12,23 +12,35 @@ allowed-tools:
 
 # Data Assessment
 
-This skill takes a business question and determines whether available data in a Bauplan lakehouse can answer it. The output is a structured feasibility report with a clear verdict.
+This skill takes a business question and determines whether available data in
+Bauplan can answer it. The output is a structured feasibility report with a
+clear verdict.
 
-This skill is read-only. It explores and profiles data but never creates tables, imports data, runs pipelines, or merges branches.
+This skill is read-only. It explores and profiles data but never creates tables,
+imports data, runs pipelines, or merges branches.
 
-If the user's request requires writing data, stop and suggest switching to the appropriate skill (bauplan-safe-ingestion, bauplan-data-pipeline, etc.).
+If the user's request requires writing data, stop and suggest switching to the
+appropriate skill (bauplan-safe-ingestion, bauplan-data-pipeline, etc.).
 
-Use the Bauplan Python SDK for all data operations. Create a working folder called `data-assessment` and iterate on a Python file named `data_assessment.py` inside it.
+Use the Bauplan Python SDK for all data operations. Create a working folder
+called `data-assessment` and iterate on a Python file named `data_assessment.py`
+inside it.
 
 ## Environment Setup
 
-Before writing any Python, check whether the project uses `uv` (look for `pyproject.toml` or `uv.lock`). If so, use `uv run python` to execute scripts and `uv add` to install packages. Otherwise, use the system `python` and `pip install`.
+Before writing any Python, check whether the project uses `uv` (look for
+`pyproject.toml` or `uv.lock`). If so, use `uv run python` to execute scripts
+and `uv add` to install packages. Otherwise, use the system `python` and
+`pip install`.
 
 Ensure the required packages are installed:
-- `bauplan` (the Bauplan Python SDK — required)
-- `polars` (preferred for DataFrame operations — zero-copy Arrow interop)
 
-**Do not use pandas.** Bauplan's `client.query()` returns a PyArrow table directly. Polars reads Arrow natively with zero-copy (`pl.from_arrow(table)`). Pandas requires a full data copy and is slower and more memory-intensive.
+* `bauplan` (the Bauplan Python SDK — required)
+* `polars` (preferred for DataFrame operations — zero-copy Arrow interop)
+
+**Do not use pandas.** Bauplan's `client.query()` returns a PyArrow table
+directly. Polars reads Arrow natively with zero-copy (`pl.from_arrow(table)`).
+Pandas requires a full data copy and is slower and more memory-intensive.
 
 ## When to Use This Skill
 
@@ -36,32 +48,52 @@ Use this skill when:
 
 * A user has a business question and wants to know if the data can answer it
 * A user asks "can we figure out X from what we have?"
-* A user wants to understand what data is available before committing to an analysis or pipeline
+* A user wants to understand what data is available before committing to an
+  analysis or pipeline
 * A user needs to translate business language into concrete tables and columns
 
-Do NOT use this skill for open-ended browsing with no question in mind (use `bauplan-explore-data`).
+Do NOT use this skill for open-ended browsing with no question in mind (use
+`bauplan-explore-data`).
 
 ## Required Inputs
 
 Before starting, you need:
 
-1. **A business question** (required): The user's question in their own words. If the question is vague, help them sharpen it before proceeding (see Phase 0).
-2. **Branch or ref to explore** (required): Ask the user explicitly which branch contains the data they want to assess. Do not silently default to `main` — ask every time, even if `main` is the likely answer.
-3. **Namespace** (optional): If the user works in a specific namespace. Default to `bauplan`.
+1. **A business question** (required): The user's question in their own words.
+   If the question is vague, help them sharpen it before proceeding (see Phase
+   0).
+2. **Branch or ref to explore** (required): Ask the user explicitly which branch
+   contains the data they want to assess. Do not silently default to `main` —
+   ask every time, even if `main` is the likely answer.
+3. **Namespace** (optional): If the user works in a specific namespace.
+   Otherwise search all of them: a table outside the default `bauplan` namespace
+   may hold the answer.
 
 ## CRITICAL RULES
 
-1. **Read-only.** Never create tables, import data, run pipelines, or merge branches.
-2. **All queries must specify an explicit ref.** Never rely on implicit defaults.
-3. **Always use LIMIT and explicit column selection.** No unbounded queries.
-4. **Phases are sequential with gates.** Do not skip ahead. If a gate blocks, stop and report.
-5. **Distinguish facts from assumptions.** Every finding must be labeled as observed (from a query) or assumed (inferred by the agent). Never present assumptions as facts.
-6. **Profile only what matters.** Do not run exhaustive profiling on every column. Profile only the columns that participate in the business question.
-7. **Show your work, then ask.** At every decision point where the agent selects, excludes, or interprets data assets, it must present its reasoning to the user and get confirmation before proceeding. Do not commit to choices silently.
+1. **Read-only.** Never create tables, import data, run pipelines, or merge
+   branches.
+2. **All queries must specify an explicit ref.** Never rely on implicit
+   defaults.
+3. **Always select columns explicitly, and use LIMIT on queries that return
+   rows.** Aggregates that return one row do not need it. `max_rows` is not a
+   substitute, because it truncates the result after the query has computed all
+   of it.
+4. **Phases are sequential with gates.** Do not skip ahead. If a gate blocks,
+   stop and report.
+5. **Distinguish facts from assumptions.** Every finding must be labeled as
+   observed (from a query) or assumed (inferred by the agent). Never present
+   assumptions as facts.
+6. **Profile only what matters.** Do not run exhaustive profiling on every
+   column. Profile only the columns that participate in the business question.
+7. **Show your work, then ask.** At every decision point where the agent
+   selects, excludes, or interprets data assets, it must present its reasoning
+   to the user and get confirmation before proceeding. Do not commit to choices
+   silently.
 
 ## Workflow Overview
 
-```
+```text
 Phase 0: Decompose the business question
     │
     ⟳  CHECKPOINT: Present decomposition to user, get confirmation
@@ -93,17 +125,24 @@ Handoff: offer to proceed to one-off analysis
 
 ## Phase 0: Decompose the Business Question
 
-**Goal:** Turn the user's question into concrete, checkable components — with the user's active participation. This phase is a conversation, not a form. Stay here until the user has a clear picture of what they're actually asking for.
+**Goal:** Turn the user's question into concrete, checkable components — with
+the user's active participation. This phase is a conversation, not a form. Stay
+here until the user has a clear picture of what they're actually asking for.
 
 Before touching any data, parse the business question into:
 
-* **Metric**: What is being measured? ("churn rate," "average fulfillment time," "revenue per region")
+* **Metric**: What is being measured? ("churn rate," "average fulfillment time,"
+  "revenue per region")
 * **Grain**: At what level? (per customer, per day, per region)
-* **Dimensions**: What do we slice or group by? (region, time period, product category)
-* **Time scope**: What period matters? (last quarter, trailing 12 months, since launch)
-* **Implicit filters**: Who or what is included? (all customers or only active ones? all orders or only completed?)
+* **Dimensions**: What do we slice or group by? (region, time period, product
+  category)
+* **Time scope**: What period matters? (last quarter, trailing 12 months, since
+  launch)
+* **Implicit filters**: Who or what is included? (all customers or only active
+  ones? all orders or only completed?)
 
-Most business questions leave several of these unspecified. **Do not fill gaps silently.** Instead:
+Most business questions leave several of these unspecified.
+**Do not fill gaps silently.** Instead:
 
 1. Identify what the user specified explicitly.
 2. List what is unspecified or ambiguous.
@@ -114,27 +153,43 @@ Most business questions leave several of these unspecified. **Do not fill gaps s
 
 Not all gaps are equal. Before moving on, classify each unspecified component:
 
-**Critical gaps** — the analysis cannot proceed without resolving these, even approximately. These include:
-* What the **core entity** is (e.g., what counts as a "customer," a "transaction," a "trip")
-* What the **metric** actually measures (e.g., does "revenue" mean gross sales or profit?)
+**Critical gaps** — the analysis cannot proceed without resolving these, even
+approximately. These include:
+
+* What the **core entity** is (e.g., what counts as a "customer," a
+  "transaction," a "trip")
+* What the **metric** actually measures (e.g., does "revenue" mean gross sales
+  or profit?)
 * What the **grain** is (per-day vs. per-month changes the entire query shape)
 
-**Deferrable gaps** — these can be resolved later by inspecting what data actually exists. These include:
-* Exact column choices when multiple candidates exist (e.g., which of three price columns to use — Phase 1 can surface options)
-* Precise filter boundaries (e.g., exact date range — data coverage will constrain this anyway)
-* Aggregation details (e.g., whether to use mean or median — can be decided after seeing distributions)
+**Deferrable gaps** — these can be resolved later by inspecting what data
+actually exists. These include:
 
-**Rule: Critical gaps must be resolved in Phase 0. Deferrable gaps can become open questions for Phase 1.**
+* Exact column choices when multiple candidates exist (e.g., which of three
+  price columns to use — Phase 1 can surface options)
+* Precise filter boundaries (e.g., exact date range — data coverage will
+  constrain this anyway)
+* Aggregation details (e.g., whether to use mean or median — can be decided
+  after seeing distributions)
+
+**Rule: Critical gaps must be resolved in Phase 0. Deferrable gaps can become
+open questions for Phase 1.**
 
 ### When the User Says "I Don't Know"
 
-This is the most important moment in the assessment. **Do not move on.** When a user cannot answer a question about their own business question, it means they need help thinking it through — not that the question should be parked.
+This is the most important moment in the assessment. **Do not move on.** When a
+user cannot answer a question about their own business question, it means they
+need help thinking it through — not that the question should be parked.
 
-**Stay in Phase 0 and help them reason through it.** Use their stated role and business context to offer concrete scenarios. The goal is not to give them the answer — it's to help them discover what they actually mean.
+**Stay in Phase 0 and help them reason through it.** Use their stated role and
+business context to offer concrete scenarios. The goal is not to give them the
+answer — it's to help them discover what they actually mean.
 
-Example — the user asks "who are our top customers during bank holidays" and when asked "what is a customer?" they say "I don't know, I need help understanding that":
+Example — the user asks "who are our top customers during bank holidays" and
+when asked "what is a customer?" they say "I don't know, I need help
+understanding that":
 
-```
+```text
 Good question to think through. Since you're in ecommerce, "customer"
 could mean a few different things in your data:
 
@@ -157,26 +212,35 @@ sure we know what "same customer" means before I start counting.
 ```
 
 **Key behaviors when coaching:**
-* Use the user's stated role/domain to make examples concrete (an ecommerce manager gets ecommerce examples, not abstract ones)
-* Explain why the distinction matters for their specific question (not in general)
+
+* Use the user's stated role/domain to make examples concrete (an ecommerce
+  manager gets ecommerce examples, not abstract ones)
+* Explain why the distinction matters for their specific question (not in
+  general)
 * Offer 2–4 concrete options, not open-ended questions
-* If the user still can't decide, offer to inspect the data together: "Let me show you what identifier columns exist, and we can decide together." This transitions to a **joint exploration** at the start of Phase 1, not a silent scan.
+* If the user still can't decide, offer to inspect the data together: "Let me
+  show you what identifier columns exist, and we can decide together." This
+  transitions to a **joint exploration** at the start of Phase 1, not a silent
+  scan.
 
 ### Presenting the Decomposition
 
-Once gaps have been addressed (resolved or explicitly deferred with the user's knowledge), present the full decomposition **and confirm the branch**:
+Once gaps have been addressed (resolved or explicitly deferred with the user's
+knowledge), present the full decomposition **and confirm the branch**:
 
-```
+```text
 Before I start exploring, which branch should I look at?
 (Default is main — but if you have a dev branch with newer
 data or different tables, I should use that instead.)
 ```
 
-**Always ask explicitly. Do not silently default to `main`.** The user may have data on a development branch that isn't on main yet, or main may have stale data. Getting this wrong wastes the entire assessment.
+**Always ask explicitly. Do not silently default to `main`.** The user may have
+data on a development branch that isn't on main yet, or main may have stale
+data. Getting this wrong wastes the entire assessment.
 
 Then present the confirmed decomposition:
 
-```
+```text
 Here's what we've landed on:
 
 - Metric: total revenue (sum of order values), ranked highest to lowest
@@ -193,17 +257,24 @@ Open questions we'll resolve by looking at the data:
 Does this capture what you're after?
 ```
 
-**CRITICAL: Do not proceed past Phase 0 without presenting the decomposition to the user and getting confirmation.** The user must see what you understood and agree before you start scanning data. This is not optional — skipping confirmation is the primary cause of wasted work in downstream phases.
+**CRITICAL: Do not proceed past Phase 0 without presenting the decomposition to
+the user and getting confirmation.** The user must see what you understood and
+agree before you start scanning data. This is not optional — skipping
+confirmation is the primary cause of wasted work in downstream phases.
 
-Record the decomposition. It will form the first section of the feasibility report.
+Record the decomposition. It will form the first section of the feasibility
+report.
 
-**Proceed to Phase 1** once the user has confirmed the decomposition AND all critical gaps are resolved AND the target branch is confirmed. Deferrable gaps can remain as open questions.
+**Proceed to Phase 1** once the user has confirmed the decomposition AND all
+critical gaps are resolved AND the target branch is confirmed. Deferrable gaps
+can remain as open questions.
 
 ---
 
 ## Phase 1: Map Concepts to Data Assets
 
-**Goal:** Determine which tables and columns could represent each business concept — and make the selection process fully transparent to the user.
+**Goal:** Determine which tables and columns could represent each business
+concept — and make the selection process fully transparent to the user.
 
 ### 1A. Discover ALL tables in scope
 
@@ -213,35 +284,47 @@ import bauplan
 client = bauplan.Client()
 ref = "<ref_to_explore>"
 
-# List all tables in the target namespace
-tables = list(client.get_tables(ref=ref, filter_by_namespace="bauplan"))
+# List the tables of every namespace.
+# Add filter_by_namespace only if the user named one
+tables = list(client.get_tables(ref=ref))
 for t in tables:
-    print(t.name)
+    print(f"{t.namespace}.{t.name}")
 ```
 
-Record the complete list. Every table in the namespace is a candidate until explicitly excluded.
+Record the complete list. Every table in the namespace is a candidate until
+explicitly excluded.
 
 ### 1B. Triage tables into candidates and non-candidates
 
-For each table, get its schema and row count, then make a quick relevance judgment:
+For each table, get its schema, documentation and row count, then make a quick
+relevance judgment. Read the documentation first: a name such as `revenue` does
+not say whether it is gross or net, while the description may.
 
 ```python
-table = client.get_table(table="<table_name>", namespace="bauplan", ref=ref)
-fields = [(c.name, c.type) for c in table.fields]
+table = client.get_table(table="<table_name>", namespace="<namespace>", ref=ref)
+description = table.comment
+fields = [(c.name, c.type, c.doc) for c in table.fields]
 num_records = table.records
 ```
 
 Classify each table into one of:
 
-* **Strong candidate**: Table name or columns clearly relate to a business concept from Phase 0. State which concept and why.
-* **Weak candidate**: Table might be relevant but the connection is indirect or uncertain. State the reasoning.
-* **Not relevant**: Table clearly does not relate to any business concept. State why (e.g., "contains geographic metadata with no connection to the metric").
+* **Strong candidate**: Table name or columns clearly relate to a business
+  concept from Phase 0. State which concept and why.
+* **Weak candidate**: Table might be relevant but the connection is indirect or
+  uncertain. State the reasoning.
+* **Not relevant**: Table clearly does not relate to any business concept. State
+  why (e.g., "contains geographic metadata with no connection to the metric").
 
-**CRITICAL: Present the full triage to the user before proceeding.** Show all three categories with your reasoning. The user may know that a table you classified as "not relevant" is actually critical, or that a "strong candidate" is stale/deprecated. This is the most common point where silent assumptions cause problems.
+**CRITICAL: Present the full triage to the user before proceeding.** Show all
+three categories with your reasoning. The user may know that a table you
+classified as "not relevant" is actually critical, or that a "strong candidate"
+is stale/deprecated. This is the most common point where silent assumptions
+cause problems.
 
 Example presentation:
 
-```
+```text
 I found 8 tables in the bauplan namespace. Here's how I'd classify them
 for your question about "average trip revenue by borough":
 
@@ -267,7 +350,9 @@ Do these classifications look right? Is there a table I should
 reconsider, or one you know is the right source for this question?
 ```
 
-**Wait for the user's response.** They may redirect you ("actually use taxi_trips_clean, not taxi_fhvhv — that one has known data issues") or confirm. Do not proceed until the user has acknowledged the candidate list.
+**Wait for the user's response.** They may redirect you ("actually use
+taxi_trips_clean, not taxi_fhvhv — that one has known data issues") or confirm.
+Do not proceed until the user has acknowledged the candidate list.
 
 ### 1C. Deep-inspect confirmed candidates
 
@@ -279,7 +364,10 @@ fields = [(c.name, c.type) for c in table.fields]
 num_records = table.records
 ```
 
-For each confirmed candidate, identify which columns could map to which business concepts. **When multiple columns could serve the same concept** (e.g., `price`, `base_passenger_fare`, `total_amount` for "revenue"), **list all of them** — do not pick one silently.
+For each confirmed candidate, identify which columns could map to which business
+concepts. **When multiple columns could serve the same concept** (e.g., `price`,
+`base_passenger_fare`, `total_amount` for "revenue"), **list all of them** — do
+not pick one silently.
 
 ### 1D. Build the concept-to-column mapping
 
@@ -287,11 +375,14 @@ For each business concept (metric, dimensions, filters), identify:
 
 * Which table contains a plausible column
 * The column name and type
-* Any transformation needed (e.g., "revenue" requires summing `price` where `event_type = 'purchase'`)
+* Any transformation needed (e.g., "revenue" requires summing `price` where
+  `event_type = 'purchase'`)
 * Whether a join is needed to connect this concept to the main entity
-* **If there are multiple candidate columns for the same concept, list all of them** and ask the user which one to use
+* **If there are multiple candidate columns for the same concept, list all of
+  them** and ask the user which one to use
 
-Present the mapping to the user. When alternatives exist, surface them explicitly:
+Present the mapping to the user. When alternatives exist, surface them
+explicitly:
 
 | Business Concept | Table  | Column              | Type    | Notes                                         |
 |------------------|--------|---------------------|---------|-----------------------------------------------|
@@ -299,36 +390,50 @@ Present the mapping to the user. When alternatives exist, surface them explicitl
 | revenue (alt)    | events | total_amount        | decimal | Includes tax and fees — is this what you mean? |
 | region           | zones  | Borough             | string  | Requires join on LocationID                   |
 
-**When multiple columns compete for the same concept, explicitly ask the user to choose.** This is the most important interaction in the entire skill. Example: "I found two columns that could represent 'revenue': `base_passenger_fare` (excludes tips and surcharges) and `total_amount` (includes everything). Which one matches what you mean by 'revenue'?"
+**When multiple columns compete for the same concept, explicitly ask the user to
+choose.** This is the most important interaction in the entire skill. Example:
+"I found two columns that could represent 'revenue': `base_passenger_fare`
+(excludes tips and surcharges) and `total_amount` (includes everything). Which
+one matches what you mean by 'revenue'?"
 
 ### 1E. Identify gaps
 
-Flag any business concept that has NO plausible column backing. These are blockers.
+Flag any business concept that has NO plausible column backing. These are
+blockers.
 
-Also flag any open questions from Phase 0 that the data inspection has now clarified or complicated.
+Also flag any open questions from Phase 0 that the data inspection has now
+clarified or complicated.
 
 ### Gate: Can we proceed?
 
-* If ALL critical concepts (the metric and at least one dimension) have confirmed column mappings → **proceed to Phase 2**.
-* If ANY critical concept has no backing → **STOP**. Report what's missing. Tell the user which concepts cannot be mapped and suggest alternatives if any exist (e.g., "there's no 'region' column, but there's a LocationID that could be joined to a zones table").
+* If ALL critical concepts (the metric and at least one dimension) have
+  confirmed column mappings → **proceed to Phase 2**.
+* If ANY critical concept has no backing → **STOP**. Report what's missing. Tell
+  the user which concepts cannot be mapped and suggest alternatives if any exist
+  (e.g., "there's no 'region' column, but there's a LocationID that could be
+  joined to a zones table").
 
 ---
 
 ## Phase 2: Assess Data Quality (Scoped to the Question)
 
-**Goal:** Determine whether the mapped columns are trustworthy enough for this specific analysis.
+**Goal:** Determine whether the mapped columns are trustworthy enough for this
+specific analysis.
 
-Profile ONLY the tables and columns identified in Phase 1. Do not profile the entire catalog.
+Profile ONLY the tables and columns identified in Phase 1. Do not profile the
+entire catalog.
 
 ### 2A. For each mapped table, run the targeted profiling battery
 
 **Freshness** — How recent is the latest record?
+
 ```python
 q = "SELECT MAX(event_time) AS latest FROM bauplan.<table>"
 res = client.query(q, ref=ref, max_rows=1)
 ```
 
 **Completeness** — Null rate on the columns we need:
+
 ```python
 q = """
 SELECT
@@ -341,12 +446,15 @@ res = client.query(q, ref=ref, max_rows=1)
 ```
 
 **Volume** — Enough rows to produce meaningful results at the requested grain:
+
 ```python
 q = "SELECT COUNT(*) AS n FROM bauplan.<table>"
 res = client.query(q, ref=ref, max_rows=1)
 ```
 
-**Key integrity** — If joins are needed, are the join keys unique and non-null on the expected side?
+**Key integrity** — If joins are needed, are the join keys unique and non-null
+on the expected side?
+
 ```python
 q = """
 SELECT
@@ -359,6 +467,7 @@ res = client.query(q, ref=ref, max_rows=1)
 ```
 
 **Coverage** — Does the data span the time scope the question requires?
+
 ```python
 q = """
 SELECT
@@ -373,24 +482,34 @@ res = client.query(q, ref=ref, max_rows=1)
 
 For each mapped table, assign a quality grade scoped to this question:
 
-* **Usable**: Data is fresh, complete on relevant columns, sufficient volume, keys are reliable.
-* **Usable with caveats**: Minor issues that should be stated (e.g., 5% null rate on a dimension — results will exclude those rows).
-* **Not usable**: Critical issues that block the analysis (e.g., 80% null on the primary metric, data only covers 2 of the 12 months requested).
+* **Usable**: Data is fresh, complete on relevant columns, sufficient volume,
+  keys are reliable.
+* **Usable with caveats**: Minor issues that should be stated (e.g., 5% null
+  rate on a dimension — results will exclude those rows).
+* **Not usable**: Critical issues that block the analysis (e.g., 80% null on the
+  primary metric, data only covers 2 of the 12 months requested).
 
 Record findings per table. These feed into the feasibility report.
 
 ### Gate: Can we proceed?
 
-* If all tables needed for the metric are graded **usable** or **usable with caveats** → **proceed to Phase 3**.
-* If any table required for the core metric is graded **not usable** → **STOP**. Report the quality blockers with specific numbers. Suggest remediation if possible (e.g., "the data only goes back to March — could you narrow the question to the last 6 months?").
+* If all tables needed for the metric are graded **usable** or
+  **usable with caveats** → **proceed to Phase 3**.
+* If any table required for the core metric is graded **not usable** → **STOP**.
+  Report the quality blockers with specific numbers. Suggest remediation if
+  possible (e.g., "the data only goes back to March — could you narrow the
+  question to the last 6 months?").
 
 ---
 
 ## Phase 3: Validate Semantic Fit
 
-**Goal:** Verify that the data means what the business question needs it to mean.
+**Goal:** Verify that the data means what the business question needs it to
+mean.
 
-This is the hardest phase. The data might exist and be high quality, but if "price" means unit price before tax and the user means total revenue including tax, the analysis will be wrong.
+This is the hardest phase. The data might exist and be high quality, but if
+"price" means unit price before tax and the user means total revenue including
+tax, the analysis will be wrong.
 
 ### 3A. Inspect actual values on semantically loaded columns
 
@@ -423,11 +542,14 @@ res = client.query(q, ref=ref, max_rows=1)
 
 Look for situations where the data could be misinterpreted:
 
-* Multiple columns that could represent the same concept (e.g., `price`, `base_passenger_fare`, `total_amount` — which is "revenue"?)
-* Categorical values that don't match expectations (e.g., "region" values are zone IDs, not human-readable names)
+* Multiple columns that could represent the same concept (e.g., `price`,
+  `base_passenger_fare`, `total_amount` — which is "revenue"?)
+* Categorical values that don't match expectations (e.g., "region" values are
+  zone IDs, not human-readable names)
 * Numeric values in unexpected units (cents vs. dollars, seconds vs. minutes)
 * Time columns at unexpected granularity (daily snapshots vs. per-event)
-* Filter conditions that alter the meaning (e.g., does the table include cancelled orders? refunds?)
+* Filter conditions that alter the meaning (e.g., does the table include
+  cancelled orders? refunds?)
 
 ### 3C. Validate join semantics (if multiple tables involved)
 
@@ -448,35 +570,52 @@ res = client.query(q, ref=ref, max_rows=1)
 
 Check for:
 
-* **Overlap**: What percentage of left-side keys have a match on the right? Low overlap means lost rows in an inner join or nulls in a left join.
-* **Fanout**: Does a single key on the left match multiple rows on the right? This inflates row counts and can distort aggregations.
-* **Orphans**: Keys present on one side but not the other — these rows will be dropped or null-filled.
+* **Overlap**: What percentage of left-side keys have a match on the right? Low
+  overlap means lost rows in an inner join or nulls in a left join.
+* **Fanout**: Does a single key on the left match multiple rows on the right?
+  This inflates row counts and can distort aggregations.
+* **Orphans**: Keys present on one side but not the other — these rows will be
+  dropped or null-filled.
 
 ### 3D. Record findings
 
 For each semantic issue found, classify it:
 
-* **Confirmed**: The data clearly maps to the business concept. (e.g., "The `Borough` column contains readable region names like 'Manhattan', 'Brooklyn' — this maps directly to 'region'.")
-* **Ambiguous — needs business input**: The mapping is plausible but depends on a business definition the agent cannot resolve. (e.g., "There are columns `price` and `base_passenger_fare` — which one represents 'revenue' depends on whether you include surcharges.")
-* **Misaligned**: The data does not represent what the business question needs. (e.g., "The 'customer' identifier resets per session — this cannot support a retention analysis that tracks customers over time.")
+* **Confirmed**: The data clearly maps to the business concept. (e.g., "The
+  `Borough` column contains readable region names like 'Manhattan', 'Brooklyn' —
+  this maps directly to 'region'.")
+* **Ambiguous — needs business input**: The mapping is plausible but depends on
+  a business definition the agent cannot resolve. (e.g., "There are columns
+  `price` and `base_passenger_fare` — which one represents 'revenue' depends on
+  whether you include surcharges.")
+* **Misaligned**: The data does not represent what the business question needs.
+  (e.g., "The 'customer' identifier resets per session — this cannot support a
+  retention analysis that tracks customers over time.")
 
 ---
 
 ## Phase 4: Render Verdict and Write Feasibility Report
 
-**Goal:** Synthesize all findings into a structured document with a clear verdict.
+**Goal:** Synthesize all findings into a structured document with a clear
+verdict.
 
 ### 4A. Determine the verdict
 
 Based on Phases 1–3:
 
-* **Answerable**: All concepts map to data, quality is sufficient, semantics align (possibly with stated assumptions).
-* **Partially answerable**: The core question can be addressed but with material caveats — missing dimensions, quality gaps that reduce scope, or semantic assumptions that need business confirmation.
-* **Not answerable**: Critical concepts have no data backing, or data quality/semantics make the analysis unreliable.
+* **Answerable**: All concepts map to data, quality is sufficient, semantics
+  align (possibly with stated assumptions).
+* **Partially answerable**: The core question can be addressed but with material
+  caveats — missing dimensions, quality gaps that reduce scope, or semantic
+  assumptions that need business confirmation.
+* **Not answerable**: Critical concepts have no data backing, or data
+  quality/semantics make the analysis unreliable.
 
 ### 4B. Write the feasibility report
 
-Write the report to `data-assessment/feasibility_report.md` using **exactly** the structure below. This structure is a contract — downstream skills depend on it.
+Write the report to `data-assessment/feasibility_report.md` using **exactly**
+the structure below. This structure is a contract — downstream skills depend on
+it.
 
 ```markdown
 # Feasibility Report
@@ -568,7 +707,8 @@ After writing the report, summarize the verdict conversationally. Highlight:
 * Any ambiguities that need the business user's input before proceeding
 * The most important caveats
 
-Do not dump the entire report into the chat. The user can read the file for full details.
+Do not dump the entire report into the chat. The user can read the file for full
+details.
 
 ---
 
@@ -576,10 +716,18 @@ Do not dump the entire report into the chat. The user can read the file for full
 
 When the assessment is complete:
 
-* If the verdict is **answerable** or **partially answerable**, tell the user you can proceed to produce a one-off analysis using the findings in this report.
-* If the verdict is **not answerable**, clearly state the blockers and suggest what data would be needed to unblock.
+* If the verdict is **answerable** or **partially answerable**, tell the user
+  you can proceed to produce a one-off analysis using the findings in this
+  report.
+* If the verdict is **not answerable**, clearly state the blockers and suggest
+  what data would be needed to unblock. Also suggest a close question that the
+  available data can answer, if there is one.
+* If the same question is likely to come back, suggest turning the query into a
+  reviewed table with `bauplan-data-pipeline`. A one-off query is not reviewed,
+  and the next person may interpret the question differently.
 
-The feasibility report at `data-assessment/feasibility_report.md` serves as the input contract for the one-off analysis skill.
+The feasibility report at `data-assessment/feasibility_report.md` serves as the
+input contract for the one-off analysis skill.
 
 ---
 
@@ -587,9 +735,10 @@ The feasibility report at `data-assessment/feasibility_report.md` serves as the 
 
 Copy and track progress:
 
-```
+```text
 Data Assessment Progress:
-- [ ] Phase 0: Decompose business question (metric, grain, dimensions, time scope, filters)
+- [ ] Phase 0: Decompose business question (metric, grain, dimensions,
+      time scope, filters)
 - [ ] Phase 0: Classify gaps as critical vs deferrable
 - [ ] Phase 0: Resolve critical gaps (coach user through "I don't know" responses)
 - [ ] Phase 0: Confirm target branch (do NOT default silently to main)
@@ -617,7 +766,7 @@ Data Assessment Progress:
 
 Agent's initial decomposition:
 
-```
+```text
 Here's how I'm reading your question:
 
 - Metric: "top customers" — ranked by what? Revenue, order count,
@@ -636,11 +785,12 @@ Before I look at any data, I need to understand a few things:
    an email, a name?
 ```
 
-User responds: "Revenue. US federal holidays. I don't know what a customer is — can you help me figure that out?"
+User responds: "Revenue. US federal holidays. I don't know what a customer is —
+can you help me figure that out?"
 
 **Agent does NOT move on.** It stays in Phase 0 and coaches:
 
-```
+```text
 Good question to think through. Since you're the ecommerce manager,
 "customer" could mean different things in your data:
 
@@ -667,7 +817,7 @@ User: "We require login, so account ID makes sense. Show me what's in the data."
 
 Agent presents confirmed decomposition:
 
-```
+```text
 Here's what we've landed on:
 
 - Metric: total revenue per customer, ranked highest first
@@ -691,7 +841,8 @@ Does this capture what you're after?
 
 User: "Top 20, last year is fine. Looks good."
 
-Agent: "One more thing — which branch should I explore? Main, or do you have a dev branch with the latest data?"
+Agent: "One more thing — which branch should I explore? Main, or do you have a
+dev branch with the latest data?"
 
 User: "Main is fine."
 
@@ -701,7 +852,7 @@ User: "Main is fine."
 
 Agent scans namespace and presents all tables with reasoning:
 
-```
+```text
 I found 6 tables in the bauplan namespace. Here's my triage:
 
 STRONG CANDIDATES:
@@ -727,7 +878,7 @@ User: "That's right. Use orders and customers."
 
 Agent deep-inspects and finds the identifier question can be resolved:
 
-```
+```text
 In ecommerce_orders, the customer identifier is `user_id` (integer).
 In ecommerce_customers, there's both `account_id` and `user_id`.
 They appear to be the same — I'll verify the join in Phase 3.
@@ -750,7 +901,8 @@ Final concept mapping:
 | time scope       | ecommerce_orders    | order_date  | timestamp | Filter: US federal holiday dates, last year |
 | customer name    | ecommerce_customers | name        | string    | For display in final ranking                |
 
-Note: US federal holiday dates are not in the data — they'll need to be derived from calendar logic. This is a caveat, not a blocker.
+Note: US federal holiday dates are not in the data — they'll need to be derived
+from calendar logic. This is a caveat, not a blocker.
 
 ### Phase 1 Tables Considered (goes into report)
 
@@ -775,13 +927,25 @@ Note: US federal holiday dates are not in the data — they'll need to be derive
 Gate: all usable. Proceed.
 
 ### Phase 3: Semantic findings
-- **Confirmed**: `user_id` in orders matches `user_id` in customers — 99.8% overlap, 1:1 on customer side.
-- **Confirmed**: `order_total` ranges from $0.99 to $4,200 — plausible for ecommerce.
-- **Caveat**: US federal holiday dates are not a column in the data. The analysis will require a hardcoded list of dates (MLK Day, Presidents Day, Memorial Day, Independence Day, Labor Day, Columbus Day, Veterans Day, Thanksgiving, Christmas). The agent cannot determine business-specific closures (e.g., does the company observe Juneteenth?). **Needs business confirmation.**
+
+* **Confirmed**: `user_id` in orders matches `user_id` in customers — 99.8%
+  overlap, 1:1 on customer side.
+* **Confirmed**: `order_total` ranges from $0.99 to $4,200 — plausible for
+  ecommerce.
+* **Caveat**: US federal holiday dates are not a column in the data. The
+  analysis will require a hardcoded list of dates (MLK Day, Presidents Day,
+  Memorial Day, Independence Day, Labor Day, Columbus Day, Veterans Day,
+  Thanksgiving, Christmas). The agent cannot determine business-specific
+  closures (e.g., does the company observe Juneteenth?).
+  **Needs business confirmation.**
 
 ### Phase 4: Verdict
 
-**ANSWERABLE** — All core concepts map to confirmed columns. The customer entity is clear (user_id with login-required accounts), revenue column is confirmed (order_total), and data covers the requested period. One caveat: US federal holiday dates must be derived externally — the user should confirm which specific holidays to include.
+**ANSWERABLE** — All core concepts map to confirmed columns. The customer entity
+is clear (user_id with login-required accounts), revenue column is confirmed
+(order_total), and data covers the requested period. One caveat: US federal
+holiday dates must be derived externally — the user should confirm which
+specific holidays to include.
 
 ---
 
@@ -800,20 +964,28 @@ Gate: all usable. Proceed.
 
 ## Reference
 
-When unsure about a method signature, CLI flag, or concept, fetch the relevant doc page via `WebFetch` rather than guessing. Pages are markdown and LLM-friendly.
+When unsure about a method signature, CLI flag, or concept, fetch the relevant
+doc page via `WebFetch` rather than guessing. Pages are markdown and
+LLM-friendly.
 
 **Python SDK:** `https://docs.bauplanlabs.com/reference/bauplan.md`
 
 **Relevant concept pages:**
-- Tables: `https://docs.bauplanlabs.com/concepts/tables.md`
-- Namespaces: `https://docs.bauplanlabs.com/concepts/namespaces.md`
-- Expectations: `https://docs.bauplanlabs.com/concepts/expectations.md`
-- Data branches: `https://docs.bauplanlabs.com/concepts/git-for-data/data-branches.md`
+
+* Tables and namespaces: `https://docs.bauplanlabs.com/concepts/tables.md`
+* Expectations:
+  `https://docs.bauplanlabs.com/how-to/build-pipelines/add-expectations-to-a-pipeline.md`
+* Data branches: `https://docs.bauplanlabs.com/concepts/catalog-and-branches.md`
 
 **Full doc index:** `https://docs.bauplanlabs.com/llms.txt`
 
 **CLI:** The `bauplan` CLI is self-documenting:
-- `bauplan --help` — lists all available commands
-- `bauplan <command> --help` — shows arguments and options for a specific command (e.g., `bauplan query --help`, `bauplan branch --help`)
 
-**Validating generated Python:** After writing or updating a Python script, run `uvx ruff check` and `uvx ruff format` to catch syntax errors and style issues, and `uvx ty check` to catch type errors. These verify the code compiles and the SDK calls are well-formed without executing it.
+* `bauplan --help` — lists all available commands
+* `bauplan <command> --help` — shows arguments and options for a specific
+  command (e.g., `bauplan query --help`, `bauplan branch --help`)
+
+**Validating generated Python:** After writing or updating a Python script, run
+`uvx ruff check` and `uvx ruff format` to catch syntax errors and style issues,
+and `uvx ty check` to catch type errors. These verify the code compiles and the
+SDK calls are well-formed without executing it.
